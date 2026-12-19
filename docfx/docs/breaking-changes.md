@@ -1,4 +1,12 @@
-# What's new in v11.0
+# What's new in v11.1
+
+- C# 15 consumers targeting .NET 11 can opt into [exhaustive result matching](getting-started.md#exhaustive-matching-with-c-15).
+- A null error, a null entry in an error collection, or a null metadata key is rejected at construction. Empty collections remain valid.
+- On a default result, `HasError<IError>()` now finds the same `Error.Empty` exposed by `Errors`.
+- For nonempty collections, `HasError<Error>()` now requires an actual `Error` or derived instance. For an explicitly empty failure,
+  `HasError<Error>(out var error)` retains its `Error.Empty` fallback and `HasError<IError>()` returns false.
+
+## What's new in v11.0
 
 LightResults 11.0 adds .NET 11 support and continues to target .NET 8.0, .NET 9.0, and .NET 10.0.
 
@@ -30,7 +38,7 @@ changes, detailed below, that developers must be aware of when upgrading from v8
     - `Result<TValue>.Fail()` has been renamed to `Result.Failure<TValue>()`.
 - The `Value` and `Error` properties have been removed.
     - `result.Value` has been replaced by `result.IsSuccess(out var value)`.
-    - `result.Error` has been replaced by `result.IsError(out var error)`.
+    - `result.Error` has been replaced by `result.IsFailure(out var error)`.
 - Several constructors of the `Error` type have been removed or have changed.
     - `Error((string Key, object Value) metadata)` has been removed.
     - `Error(IDictionary<string, object> metadata)` has been removed.

@@ -2,7 +2,47 @@
 
 LightResults uses readonly result structs, shared empty values, and immutable snapshots of caller-owned collections. Successful results and parameterless failures have no per-operation managed allocation after initialization. Errors with messages, retained collections, and formatted strings can allocate.
 
-## .NET 11 measurements
+## Failure propagation
+
+For an invariant error such as a fixed validation message, cache the whole failed result. Calling `AsFailure<T>()`
+reuses its error collection. Wrapping a cached `Error` in a fresh failure still creates a single-item collection.
+Keep exceptions and request-specific metadata local to the operation.
+
+```csharp
+using LightResults;
+
+public static class Validation
+{
+    private static readonly Result MissingName = Result.Failure("A name is required.");
+
+    public static Result<string> RequireName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return MissingName.AsFailure<string>();
+
+        return Result.Success(name);
+    }
+}
+```
+
+## Formatting and pattern matching on .NET 11
+
+These local comparisons used commit `4c84b5e` as the baseline, the .NET 11.0.101 SDK, .NET 11.0.1 on Windows x64,
+and BenchmarkDotNet 0.15.8 in process. Each job used three warmup iterations and ten measured iterations of 150 ms.
+Formatting used prebuilt successful results and returned the string. Timing varies with the workload and machine.
+
+| Value formatted | Baseline mean | Updated mean | Baseline allocation | Updated allocation |
+|---|---:|---:|---:|---:|
+| `42` | 9.31 ns | 6.23 ns | 104 B | 104 B |
+| `123456789` | 14.56 ns | 15.02 ns | 160 B | 120 B |
+| `long.MaxValue` | 17.43 ns | 15.47 ns | 200 B | 136 B |
+| `Guid` | 16.09 ns | 8.19 ns | 296 B | 168 B |
+
+Typed switches over `AsUnion()` measured 0 B per operation for a successful integer and for an existing failure.
+Reading the union's object-valued `Value` property boxes the case. Constructing a failure from a prebuilt error
+allocated 24 B, constructing one from a string literal allocated 56 B, and propagating a cached failure allocated 0 B.
+
+## Earlier .NET 11 measurements
 
 These measurements compare the published LightResults 11.0.0 package with the local library source. They were collected on November 13, 2026 using .NET SDK 11.0.100, .NET runtime 11.0.0, and BenchmarkDotNet 0.16.0-preview.2 on Windows 11 with an Intel Core i7-13700KF.
 

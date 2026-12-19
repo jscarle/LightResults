@@ -120,6 +120,66 @@ public sealed class PerformanceBehaviorTests
         }
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(42)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(123456789)]
+    public void ToString_WithInteger_ShouldPreserveInvariantRepresentation(int value)
+    {
+        // Arrange
+        var result = Result.Success(value);
+
+        // Act
+        var text = result.ToString();
+
+        // Assert
+        var expected = value.ToString(CultureInfo.InvariantCulture);
+        text.ShouldBe($"Result {{ IsSuccess = True, Value = {expected} }}");
+    }
+
+    [Fact]
+    public void ToString_WithGuid_ShouldPreserveDefaultUnquotedRepresentation()
+    {
+        // Arrange
+        var value = new Guid("12345678-9ABC-4DEF-8123-456789ABCDEF");
+        var result = Result.Success(value);
+
+        // Act
+        var text = result.ToString();
+
+        // Assert
+        text.ShouldBe("Result { IsSuccess = True, Value = 12345678-9abc-4def-8123-456789abcdef }");
+    }
+
+    [Fact]
+    public void ToString_WithCustomNegativeSign_ShouldFormatIntegersUsingInvariantCulture()
+    {
+        // Arrange
+        var originalCulture = CultureInfo.CurrentCulture;
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.NumberFormat.NegativeSign = "minus";
+
+        try
+        {
+            CultureInfo.CurrentCulture = culture;
+
+            // Act
+            var integerText = Result.Success(int.MinValue).ToString();
+            var longText = Result.Success(long.MinValue).ToString();
+
+            // Assert
+            integerText.ShouldBe("Result { IsSuccess = True, Value = -2147483648 }");
+            longText.ShouldBe("Result { IsSuccess = True, Value = -9223372036854775808 }");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
     [Fact]
     public void ToString_WithNumericBoundaryValues_ShouldPreserveInvariantRepresentation()
     {

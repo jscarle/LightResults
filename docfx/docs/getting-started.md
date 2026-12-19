@@ -73,6 +73,10 @@ if (result.IsFailure(out var error))
 }
 ```
 
+Use `IsFailure()` to check the result state. A failure constructed from an empty collection has zero entries
+in `Errors`, and `IsFailure(out var error)` returns `Error.Empty` for it. Individual errors and collection entries
+must be non-null. Metadata keys must also be non-null.
+
 ### Getting the value
 
 The value from a successful result can be retrieved through the `out` parameter of the `IsSuccess()` method.
@@ -84,9 +88,55 @@ if (result.IsSuccess(out var value))
 }
 ```
 
+### Exhaustive matching with C# 15
+
+When targeting .NET 11, import `LightResults.PatternMatching` and call `AsUnion()` to switch on a result.
+The method returns `ResultUnion` for `Result` and `ResultUnion<TValue>` for `Result<TValue>`.
+The compiler warns if a switch expression leaves out either case.
+
+```csharp
+using LightResults;
+using LightResults.PatternMatching;
+
+var result = Result.Success(42);
+var message = result.AsUnion() switch
+{
+    Succeeded<int>(var value) => $"Received {value}",
+    Failed failed => $"Errors: {failed.Failure.Errors.Count}",
+};
+```
+
+For a result without a value, match `Succeeded` and `Failed`. The view always has a case.
+A default result matches `Failed`, while `Result.Success<string?>(null)` matches `Succeeded<string?>`.
+The failed case preserves the full error collection, including an explicitly empty collection.
+Use typed patterns to avoid boxing. Reading the union's `Value` property boxes the case.
+
+### Combining results with domain unions
+
+A native union can describe a successful business decision. A failed result can still carry an operational error,
+such as a connection failure. Give `Success` the union type explicitly so the compiler infers the intended return type.
+
+```csharp
+using LightResults;
+
+public sealed record Approved(string AuthorizationCode);
+public sealed record Declined(string Reason);
+public union PaymentDecision(Approved, Declined);
+
+public static class Payments
+{
+    public static Result<PaymentDecision> Approve(string code) =>
+        Result.Success<PaymentDecision>(new Approved(code));
+
+    public static Result<PaymentDecision> Decline(string reason) =>
+        Result.Success<PaymentDecision>(new Declined(reason));
+}
+```
+
 ### Converting failed results
 
-A failed result can be converted to another result type using `AsFailure`.
+Use `AsFailure` to propagate a failure to another result type. It reuses the original error collection.
+Calling it on a success creates a failure, so check the state first.
 
 ```csharp
 var result = Result.Failure("Invalid input");
@@ -150,6 +200,9 @@ The best way to represent specific errors is to make custom error classes that i
 and define the error message as a base constructor parameter.
 
 ```csharp
+var notFoundError = new NotFoundError();
+var notFoundResult = Result.Failure(notFoundError);
+
 public sealed class NotFoundError : Error
 {
     public NotFoundError()
@@ -157,9 +210,6 @@ public sealed class NotFoundError : Error
     {
     }
 }
-
-var notFoundError = new NotFoundError();
-var notFoundResult = Result.Failure(notFoundError);
 ```
 
 Then the result can be checked against that error type.
@@ -225,6 +275,36 @@ public Result GetPerson(int id)
 }
 ```
 
+### Matching a closed error family with C# 15
+
+Keep application-specific errors in a closed hierarchy derived from `Error`. `HasError<TError>` finds the first
+matching error anywhere in the collection. Once the type is known, the compiler can check every case in that family.
+
+```csharp
+using LightResults;
+
+public closed class OrderError(string message) : Error(message) { }
+public sealed class OutOfStock() : OrderError("Out of stock.") { }
+public sealed class InvalidQuantity() : OrderError("Invalid quantity.") { }
+
+public static class Orders
+{
+    public static string Describe(Result result)
+    {
+        if (result.HasError<OrderError>(out var error))
+        {
+            return error switch
+            {
+                OutOfStock => "Offer a backorder.",
+                InvalidQuantity => "Ask for a new quantity.",
+            };
+        }
+
+        return result.IsSuccess() ? "Order accepted." : "Order failed.";
+    }
+}
+```
+
 ### Handling Exceptions
 
 Specific overloads have been added to `Failure()` and `Failure<TValue>()` to simplify using try-catch blocks and return from them with a result instead of throwing.
@@ -244,29 +324,32 @@ public Result DoSomeWork()
     return Result.Success();
 }
 ```
+
 ### Static abstract members in interfaces
 
-_Note: Applies to .NET 7.0 (C# 11.0) or higher only!_
-
-Thanks to the
-[static abstract members in interfaces](https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/6.0/static-abstract-interface-methods)
-introduced in .NET 7.0 (C# 11.0), it is possible to use generics to obtain access to the methods
-of the generic variant of the result. As such the error factory can be enhanced to take advantage of that.
+Use `IActionableResult` from `LightResults.Common` to call static factories on a generic result type.
+The two constraints below support results without and with a value, respectively.
 
 ```csharp
+using LightResults;
+using LightResults.Common;
+
 public static class AppError
 {
-    public static Result NotFound()
+    public static TResult NotFound<TResult>()
+        where TResult : IActionableResult<TResult>
     {
-        var notFoundError = new NotFoundError();
-        return Result.Failure(notFoundError);
+        var error = new NotFoundError();
+        return TResult.Failure(error);
     }
 
-    public static TResult NotFound<TResult>()
-        where TResult : IResult<TResult>
+    public static TResult NotFound<TValue, TResult>()
+        where TResult : IActionableResult<TValue, TResult>
     {
-        var notFoundError = new NotFoundError();
-        return TResult.Failure(notFoundError);
+        var error = new NotFoundError();
+        return TResult.Failure(error);
     }
 }
 ```
+
+With the `NotFoundError` defined above, call `AppError.NotFound<Result>()` or `AppError.NotFound<int, Result<int>>()`.

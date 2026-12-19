@@ -5,6 +5,7 @@ LightResults implements a lightweight Result Pattern for .NET. It provides immut
 ## Namespaces
 - `LightResults` – contains `Result`, `Result<TValue>`, `Error`, `IResult`, `IResult<TValue>` and `IError`.
 - `LightResults.Common` – defines `IActionableResult<TResult>` and `IActionableResult<TValue, TResult>`; these static-abstract interfaces are available on the library's supported frameworks.
+- `LightResults.PatternMatching` – provides the opt-in `AsUnion()` extension methods for C# 15 on .NET 11.
 
 ## Core Types
 
@@ -142,6 +143,14 @@ Implements `IEquatable<Error>` with equality operators, `Equals(...)`, `GetHashC
 - `static abstract TResult Failure(IError error)`
 - `static abstract TResult Failure(IEnumerable<IError> errors)`
 - `static abstract TResult Failure(IReadOnlyList<IError> errors)`
+## Pattern matching on .NET 11
+
+`Result.AsUnion()` returns a `ResultUnion` view with `Succeeded` and `Failed` cases.
+`Result<TValue>.AsUnion()` returns a `ResultUnion<TValue>` view with `Succeeded<TValue>(TValue Value)` and `Failed` cases.
+The `Failed.Failure` property exposes the non-generic failure with its original error collection.
+Typed patterns use the union's `TryGetValue` overloads. Reading the object-valued `Value` property boxes the case.
+The default view represents failure, and a successful null value is a successful case.
+
 ## Usage Pattern
 1. Create results using the static `Result` methods rather than constructors.
 2. Check results with `IsSuccess()`/`IsFailure()` before accessing values or errors.

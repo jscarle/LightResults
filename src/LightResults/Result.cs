@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using LightResults.Common;
 
 namespace LightResults;
@@ -41,115 +40,12 @@ public readonly struct Result : IEquatable<Result>,
 
     private Result(IEnumerable<IError> errors)
     {
-        if (errors is IReadOnlyList<IError> list)
-        {
-            var errorCount = list.Count;
-            if (errorCount == 0)
-            {
-                _errors = Error.EmptyErrorList;
-                return;
-            }
-
-            if (errorCount == 1)
-            {
-                _errors = new SingleItemErrorList(list[0]);
-                return;
-            }
-
-            var array = new IError[errorCount];
-            if (list is ICollection<IError> listCollection)
-            {
-                listCollection.CopyTo(array, 0);
-            }
-            else
-            {
-                for (var index = 0; index < errorCount; index++)
-                {
-                    array[index] = list[index];
-                }
-            }
-
-            _errors = ImmutableCollectionsMarshal.AsImmutableArray(array);
-            return;
-        }
-
-        if (errors is ICollection<IError> collection)
-        {
-            var errorCount = collection.Count;
-            if (errorCount == 0)
-            {
-                _errors = Error.EmptyErrorList;
-                return;
-            }
-
-            if (errorCount == 1)
-            {
-                using var enumerator = collection.GetEnumerator();
-                enumerator.MoveNext();
-                _errors = new SingleItemErrorList(enumerator.Current);
-                return;
-            }
-
-            var array = new IError[errorCount];
-            collection.CopyTo(array, 0);
-            _errors = ImmutableCollectionsMarshal.AsImmutableArray(array);
-            return;
-        }
-
-        if (errors is IReadOnlyCollection<IError> readOnlyCollection)
-        {
-            var errorCount = readOnlyCollection.Count;
-            if (errorCount == 0)
-            {
-                _errors = Error.EmptyErrorList;
-                return;
-            }
-
-            if (errorCount == 1)
-            {
-                using var enumerator = readOnlyCollection.GetEnumerator();
-                enumerator.MoveNext();
-                _errors = new SingleItemErrorList(enumerator.Current);
-                return;
-            }
-
-            var array = new IError[errorCount];
-            var index = 0;
-
-            foreach (var error in readOnlyCollection)
-            {
-                array[index++] = error;
-            }
-
-            _errors = ImmutableCollectionsMarshal.AsImmutableArray(array);
-            return;
-        }
-
-        var materializedErrors = errors.ToArray();
-        if (materializedErrors.Length == 0)
-            _errors = Error.EmptyErrorList;
-        else if (materializedErrors.Length == 1)
-            _errors = new SingleItemErrorList(materializedErrors[0]);
-        else
-            _errors = ImmutableCollectionsMarshal.AsImmutableArray(materializedErrors);
+        _errors = ErrorList.CreateSnapshot(errors);
     }
 
     internal Result(ReadOnlySpan<IError> errors)
     {
-        if (errors.Length == 0)
-        {
-            _errors = Error.EmptyErrorList;
-            return;
-        }
-
-        if (errors.Length == 1)
-        {
-            _errors = new SingleItemErrorList(errors[0]);
-            return;
-        }
-
-        var array = errors.ToArray();
-        _errors = ImmutableCollectionsMarshal.AsImmutableArray(array);
+        _errors = ErrorList.CreateSnapshot(errors);
     }
 
     internal Result(IReadOnlyList<IError> ownedErrors)
@@ -207,8 +103,7 @@ public readonly struct Result : IEquatable<Result>,
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Result Failure(string errorMessage, (string Key, object? Value) metadata)
     {
-        var dictionary = new SingleItemMetadataDictionary(metadata.Key, metadata.Value);
-        var error = new Error(errorMessage, dictionary);
+        var error = new Error(errorMessage, metadata);
         return new Result(error);
     }
 
@@ -219,8 +114,7 @@ public readonly struct Result : IEquatable<Result>,
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Result Failure(string errorMessage, KeyValuePair<string, object?> metadata)
     {
-        var dictionary = new SingleItemMetadataDictionary(metadata.Key, metadata.Value);
-        var error = new Error(errorMessage, dictionary);
+        var error = new Error(errorMessage, metadata);
         return new Result(error);
     }
 
@@ -333,8 +227,7 @@ public readonly struct Result : IEquatable<Result>,
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Result<TValue> Failure<TValue>(string errorMessage, (string Key, object? Value) metadata)
     {
-        var dictionary = new SingleItemMetadataDictionary(metadata.Key, metadata.Value);
-        var error = new Error(errorMessage, dictionary);
+        var error = new Error(errorMessage, metadata);
         return new Result<TValue>(error);
     }
 
@@ -346,8 +239,7 @@ public readonly struct Result : IEquatable<Result>,
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Result<TValue> Failure<TValue>(string errorMessage, KeyValuePair<string, object?> metadata)
     {
-        var dictionary = new SingleItemMetadataDictionary(metadata.Key, metadata.Value);
-        var error = new Error(errorMessage, dictionary);
+        var error = new Error(errorMessage, metadata);
         return new Result<TValue>(error);
     }
 
@@ -466,29 +358,10 @@ public readonly struct Result : IEquatable<Result>,
     public bool HasError<TError>()
         where TError : IError
     {
-        if (_isSuccess)
-            return false;
-
-        if (typeof(TError) == typeof(Error))
-            return true;
-
-        var errors = _errors;
-        if (errors is not null)
-            // ReSharper disable once ForCanBeConvertedToForeach
-            // ReSharper disable once LoopCanBeConvertedToQuery
-            // Do not convert to LINQ, this creates unnecessary heap allocations.
-            // For is the most efficient way to loop. It is the fastest and does not allocate.
-            for (var index = 0; index < errors.Count; index++)
-            {
-                if (errors[index] is TError)
-                    return true;
-            }
-
-        return false;
+        return HasError<TError>(out _);
     }
 
     /// <inheritdoc/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool HasError<TError>([MaybeNullWhen(false)] out TError error)
         where TError : IError
     {
@@ -498,52 +371,8 @@ public readonly struct Result : IEquatable<Result>,
             return false;
         }
 
-        var errors = _errors;
-        if (typeof(TError) == typeof(Error))
-        {
-            if (errors is not null)
-            {
-                var errorCount = errors.Count;
-                if (errorCount > 0)
-                {
-                    var firstError = errors[0];
-                    if (firstError is Error firstTError)
-                    {
-                        error = (TError)(IError)firstTError;
-                        return true;
-                    }
-
-                    for (var index = 1; index < errorCount; index++)
-                    {
-                        if (errors[index] is not Error tError)
-                            continue;
-
-                        error = (TError)(IError)tError;
-                        return true;
-                    }
-                }
-            }
-
-            error = (TError)Error.Empty;
-            return true;
-        }
-
-        if (errors is not null)
-            // ReSharper disable once ForCanBeConvertedToForeach
-            // ReSharper disable once LoopCanBeConvertedToQuery
-            // Do not convert to LINQ, this creates unnecessary heap allocations.
-            // For is the most efficient way to loop. It is the fastest and does not allocate.
-            for (var index = 0; index < errors.Count; index++)
-            {
-                if (errors[index] is not TError tError)
-                    continue;
-
-                error = tError;
-                return true;
-            }
-
-        error = default;
-        return false;
+        var errors = _errors ?? Error.DefaultErrorList;
+        return ErrorList.TryGetError(errors, out error);
     }
 
     /// <summary>Implicitly converts an <see cref="Error"/> to a failure <see cref="Result{TValue}"/>.</summary>

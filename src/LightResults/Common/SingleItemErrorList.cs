@@ -10,6 +10,7 @@ internal sealed class SingleItemErrorList : IReadOnlyList<IError>
 
     public SingleItemErrorList(IError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
         _error = error;
     }
 

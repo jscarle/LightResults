@@ -89,13 +89,12 @@ public class Error : IError, IEquatable<Error>
             return;
         }
 
-        var errorMessage = exception switch
-        {
-            _ when string.IsNullOrEmpty(exception.Message) => $"An exception of type {exception.GetType().Name} was thrown.",
-            _ => $"{exception.GetType().Name}: {exception.Message}",
-        };
+        var exceptionMessage = exception.Message;
+        var exceptionTypeName = exception.GetType().Name;
 
-        Message = errorMessage;
+        Message = string.IsNullOrEmpty(exceptionMessage)
+            ? $"An exception of type {exceptionTypeName} was thrown."
+            : $"{exceptionTypeName}: {exceptionMessage}";
         _metadata = new SingleItemMetadataDictionary(ExceptionKey, exception);
     }
 
@@ -119,6 +118,7 @@ public class Error : IError, IEquatable<Error>
     /// <summary>Initializes a new instance of the <see cref="Error"/> class with the specified error message and metadata.</summary>
     /// <param name="message">The error message.</param>
     /// <param name="metadata">The metadata associated with the error.</param>
+    /// <exception cref="ArgumentNullException">The metadata key is <see langword="null"/>.</exception>
     public Error(string message, (string Key, object? Value) metadata)
     {
         Message = message;
@@ -128,6 +128,7 @@ public class Error : IError, IEquatable<Error>
     /// <summary>Initializes a new instance of the <see cref="Error"/> class with the specified error message and metadata.</summary>
     /// <param name="message">The error message.</param>
     /// <param name="metadata">The metadata associated with the error.</param>
+    /// <exception cref="ArgumentNullException">The metadata key is <see langword="null"/>.</exception>
     public Error(string message, KeyValuePair<string, object?> metadata)
     {
         Message = message;
@@ -170,7 +171,7 @@ public class Error : IError, IEquatable<Error>
             if (metadataCount == 1)
             {
                 var item = readOnlyList[0];
-                _metadata = CreateMetadataSnapshot([item]);
+                _metadata = new SingleItemMetadataDictionary(item.Key, item.Value);
                 return;
             }
 
@@ -235,8 +236,6 @@ public class Error : IError, IEquatable<Error>
         _metadata = CreateMetadataSnapshot(metadata);
     }
 
-    [SuppressMessage("Major Code Smell", "S3236:Caller information arguments should not be provided explicitly",
-        Justification = "Preserve the Dictionary constructor's parameter name when rejecting a null metadata key.")]
     private static IReadOnlyDictionary<string, object?> CreateMetadataSnapshot(ReadOnlySpan<KeyValuePair<string, object?>> metadata)
     {
         if (metadata.Length == 0)
@@ -245,8 +244,6 @@ public class Error : IError, IEquatable<Error>
         if (metadata.Length == 1)
         {
             var item = metadata[0];
-            // ReSharper disable once NotResolvedInText
-            ArgumentNullException.ThrowIfNull(item.Key, "key");
             return new SingleItemMetadataDictionary(item.Key, item.Value);
         }
 
