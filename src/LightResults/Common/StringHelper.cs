@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace LightResults.Common;
@@ -12,6 +13,7 @@ internal static class StringHelper
     private const string SuccessResultStr = "True";
     private const string FailureResultStr = "False";
     private const string PreValueStr = ", Value = ";
+    private const string ResultValuePrefix = PreResultStr + SuccessResultStr + PreValueStr;
     private const string CharStr = "'";
     private const string StringStr = "\"";
     private const string PostResultStr = " }";
@@ -26,21 +28,21 @@ internal static class StringHelper
             case bool booleanValue:
                 return GetResultValueValueString(booleanValue ? SuccessResultStr : FailureResultStr);
             case sbyte sbyteValue:
-                return GetResultValueValueString(sbyteValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(sbyteValue);
             case byte byteValue:
-                return GetResultValueValueString(byteValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(byteValue);
             case short shortValue:
-                return GetResultValueValueString(shortValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(shortValue);
             case ushort uShortValue:
-                return GetResultValueValueString(uShortValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(uShortValue);
             case int intValue:
-                return GetResultValueValueString(intValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(intValue);
             case uint uintValue:
-                return GetResultValueValueString(uintValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(uintValue);
             case long longValue:
-                return GetResultValueValueString(longValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(longValue);
             case ulong ulongValue:
-                return GetResultValueValueString(ulongValue.ToString(CultureInfo.InvariantCulture));
+                return GetResultIntegerString(ulongValue);
             case Int128 int128Value:
                 return GetResultFormattableValueString(int128Value);
             case UInt128 uint128Value:
@@ -51,6 +53,8 @@ internal static class StringHelper
                 return GetResultFormattableValueString(floatValue);
             case double doubleValue:
                 return GetResultFormattableValueString(doubleValue);
+            case Guid guidValue:
+                return GetResultGuidString(guidValue);
             case DateTime dateTimeValue:
                 return GetResultFormattableValueString(dateTimeValue, "yyyy'-'MM'-'dd'T'HH':'mm':'ssK", true);
             case DateTimeOffset dateTimeOffsetValue:
@@ -70,10 +74,43 @@ internal static class StringHelper
         }
     }
 
+    private static string GetResultIntegerString<TInteger>(TInteger value)
+        where TInteger : IBinaryInteger<TInteger>
+    {
+        // Let the runtime reuse cached strings for small non-negative integers.
+        if (value >= TInteger.Zero && value <= TInteger.CreateSaturating(byte.MaxValue))
+        {
+            var text = value.ToString(null, CultureInfo.InvariantCulture);
+            return string.Concat(ResultValuePrefix, text, PostResultStr);
+        }
+
+        // Both Int64.MinValue (including the sign) and UInt64.MaxValue fit in 20 characters.
+        Span<char> buffer = stackalloc char[ResultValuePrefix.Length + 20 + PostResultStr.Length];
+        ResultValuePrefix.CopyTo(buffer);
+        if (!value.TryFormat(buffer[ResultValuePrefix.Length..], out var written, default, CultureInfo.InvariantCulture))
+            return GetResultFormattableValueString(value);
+
+        var suffixStart = ResultValuePrefix.Length + written;
+        PostResultStr.CopyTo(buffer[suffixStart..]);
+        return new string(buffer[..(suffixStart + PostResultStr.Length)]);
+    }
+
+    private static string GetResultGuidString(Guid value)
+    {
+        const int guidLength = 36;
+        var length = ResultValuePrefix.Length + guidLength + PostResultStr.Length;
+        return string.Create(length, value, static (span, guid) =>
+        {
+            ResultValuePrefix.CopyTo(span);
+            guid.TryFormat(span[ResultValuePrefix.Length..], out _, "D");
+            PostResultStr.CopyTo(span[^PostResultStr.Length..]);
+        });
+    }
+
     private static string GetResultFormattableValueString<TValue>(TValue value, ReadOnlySpan<char> format = default, bool quoted = false)
         where TValue : ISpanFormattable
     {
-        // Primitive numeric values and the fixed date/time formats above fit in 64 characters.
+        // The numeric and fixed date/time formats above fit in 64 characters.
         Span<char> buffer = stackalloc char[64];
         if (!value.TryFormat(buffer, out var charsWritten, format, CultureInfo.InvariantCulture))
         {
@@ -81,7 +118,7 @@ internal static class StringHelper
             return quoted ? GetResultStringValueString(valueString) : GetResultValueValueString(valueString);
         }
 
-        var prefix = quoted ? "Result { IsSuccess = True, Value = \"" : "Result { IsSuccess = True, Value = ";
+        var prefix = quoted ? ResultValuePrefix + StringStr : ResultValuePrefix;
         var suffix = quoted ? "\" }" : PostResultStr;
         return string.Concat(prefix.AsSpan(), buffer[..charsWritten], suffix.AsSpan());
     }

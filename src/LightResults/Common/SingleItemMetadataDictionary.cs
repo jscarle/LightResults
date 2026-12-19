@@ -12,6 +12,7 @@ internal sealed class SingleItemMetadataDictionary : IReadOnlyDictionary<string,
     /// <summary>A minimal read-only dictionary optimized for a single metadata entry.</summary>
     public SingleItemMetadataDictionary(string key, object? value)
     {
+        ArgumentNullException.ThrowIfNull(key);
         _key = key;
         _value = value;
     }

@@ -79,6 +79,30 @@ public sealed class ErrorTests
     }
 
     [Fact]
+    public void SingleMetadataEntry_WithNullTupleKey_ShouldRejectKey()
+    {
+        // Arrange
+        (string Key, object? Value) metadata = default;
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => new Error("Failure", metadata)).ParamName.ShouldBe("key");
+        Should.Throw<ArgumentNullException>(() => Result.Failure("Failure", metadata)).ParamName.ShouldBe("key");
+        Should.Throw<ArgumentNullException>(() => Result.Failure<int>("Failure", metadata)).ParamName.ShouldBe("key");
+    }
+
+    [Fact]
+    public void SingleMetadataEntry_WithNullKeyValuePairKey_ShouldRejectKey()
+    {
+        // Arrange
+        KeyValuePair<string, object?> metadata = default;
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => new Error("Failure", metadata)).ParamName.ShouldBe("key");
+        Should.Throw<ArgumentNullException>(() => Result.Failure("Failure", metadata)).ParamName.ShouldBe("key");
+        Should.Throw<ArgumentNullException>(() => Result.Failure<int>("Failure", metadata)).ParamName.ShouldBe("key");
+    }
+
+    [Fact]
     public void ConstructorWithMessageAndMetadataIEnumerable_ShouldCreateErrorWithMessageAndMetadata()
     {
         // Arrange
@@ -193,6 +217,21 @@ public sealed class ErrorTests
         var metadata = error.Metadata.Single();
         metadata.Key.ShouldBe("Exception");
         metadata.Value.ShouldBe(exception);
+    }
+
+    [Fact]
+    public void ConstructorWithException_ShouldReadExceptionMessageOnce()
+    {
+        // Arrange
+        var exception = new MessageTrackingException();
+
+        // Act
+        var error = new Error(exception);
+
+        // Assert
+        exception.MessageReadCount.ShouldBe(1);
+        error.Message.ShouldBe("MessageTrackingException: Failure");
+        error.Exception.ShouldBeSameAs(exception);
     }
 
     [Fact]
@@ -566,5 +605,19 @@ public sealed class ErrorTests
 
         // Assert
         error.Exception.ShouldBeNull();
+    }
+
+    private sealed class MessageTrackingException : Exception
+    {
+        public int MessageReadCount { get; private set; }
+
+        public override string Message
+        {
+            get
+            {
+                MessageReadCount++;
+                return "Failure";
+            }
+        }
     }
 }
